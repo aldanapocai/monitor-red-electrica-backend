@@ -4,6 +4,8 @@ import json
 import ssl
 from dotenv import load_dotenv
 from aiomqtt import Client, MqttError
+from influxdb_client import Point
+from influx_client import write_api, bucket
 
 load_dotenv()
 
@@ -55,6 +57,18 @@ async def mqtt_to_ws(queue: asyncio.Queue[str]):
                             "topic": str(msg.topic)
                         }
                         queue.put_nowait(json.dumps(enriched))
+
+                        # Persistir en InfluxDB (mismo measurement/tag que usaba Telegraf,
+                        # asi /api/historico no necesita cambios)
+                        try:
+                            point = (
+                                Point("mqtt_consumer")
+                                .tag("topic", str(msg.topic))
+                                .field("I", float(payload_json["I"]))
+                            )
+                            write_api.write(bucket=bucket, record=point)
+                        except Exception as e:
+                            print("[mqtt_to_ws] ❌ Error escribiendo en InfluxDB:", repr(e))
                     except json.JSONDecodeError:
                         print("[mqtt_to_ws] ❌ Payload inválido, no es JSON:", payload_str)
 
